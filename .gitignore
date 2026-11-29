@@ -2,3 +2,5 @@
 .env
 __pycache__/
 seen_offers.json
+keywords.txt
+config.json
