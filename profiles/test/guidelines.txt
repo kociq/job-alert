@@ -1,5 +1,0 @@
-Oceń czy oferta pracy pasuje do profilu. Odpowiedz tylko:
-- "relevant" jeśli oferta spełnia kryteria.
-- "not relevant" w przeciwnym razie.
-
-Oferty mają być tylko dotyczące cyberbezpieczeństwa. Odrzuć wszystkie seniorskie i wymagające 2+ lat doświadczenia w cybersecurity (może być doświadczenie w IT).
