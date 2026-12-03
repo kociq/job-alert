@@ -7,6 +7,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from check_relevance import check_relevance
 from notifier import send_to_discord
 from scrapers.linkedin import scrape_linkedin
 from scrapers.pracuj import scrape_pracuj
@@ -98,6 +99,10 @@ def main():
     try:
         for offer in all_offers:
             if offer["url"] in seen:
+                continue
+
+            if not check_relevance(offer["title"] + " " + offer["url"] + " " + offer["description"], args.profile):
+                print(f"Offer '{offer["title"]}' is not relevant to the profile '{args.profile}")
                 continue
 
             ok = send_to_discord(

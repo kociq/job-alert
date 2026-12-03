@@ -9,6 +9,7 @@ def fetch(url, delay=(1, 2), max_attempts=5):
     """GET with pauses after every request.
     On error 429 wait longer and retry.
     Return response or None if request failed."""
+    
     for attempt in range(1, max_attempts + 1):
         time.sleep(random.uniform(*delay)) # always pause after a request
 

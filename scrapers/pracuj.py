@@ -3,6 +3,7 @@ from urllib.parse import quote
 from bs4 import BeautifulSoup
 
 from scrapers.fetch import fetch
+from scrapers.fetch_description_pracuj import fetch_description
 
 def scrape_pracuj(keywords, filters):
     """Search pracuj.pl and return a dictionary list"""
@@ -33,6 +34,7 @@ def scrape_pracuj(keywords, filters):
                     "keyword": word,
                     "type": job_type,
                     "source": "Pracuj.pl",
+                    "description": fetch_description(offer_url)
                 })
 
     return found

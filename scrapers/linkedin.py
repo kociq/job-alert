@@ -3,6 +3,7 @@ from urllib.parse import urlencode
 from bs4 import BeautifulSoup
 
 from scrapers.fetch import fetch
+from scrapers.fetch_description_linkedin import fetch_description
 
 API_URL = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
 
@@ -53,6 +54,7 @@ def scrape_linkedin(keywords, locations):
                     "keyword": word,
                     "type": job_type,
                     "source": "Linkedin",
+                    "description": fetch_description(link_tag.get("href", "").split("?")[0])
                 })
 
     return found
