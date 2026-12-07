@@ -2,6 +2,7 @@ from urllib.parse import urlencode
 
 from bs4 import BeautifulSoup
 
+from scrapers.filters import is_excluded
 from scrapers.fetch import fetch
 from scrapers.fetch_description_linkedin import fetch_description
 
@@ -11,9 +12,10 @@ DELAY = (5, 10) # wait before every request
 MAX_AGE_SECONDS = 7 * 24 * 3600 # show only offers from last 7 days
 MAX_FAILURES_IN_ROW = 5 # stop after this number of failed requests
 
-def scrape_linkedin(keywords, locations):
+def scrape_linkedin(keywords, locations, seen, excluded):
     """Search job offers on Linkedin guest API and return a dictionary list"""
     found = []
+    found_urls = set() # offers already seen in this run - same offers found under different keywords
     failures_in_row = 0
 
     for word in keywords:
@@ -22,11 +24,13 @@ def scrape_linkedin(keywords, locations):
 
             parameters = {
                 "keywords": word,
-                "locations": location["location"],
+                "location": location["location"],
                 "f_TPR": f"r{MAX_AGE_SECONDS}",
             }
             if location.get("remote"):
                 parameters["f_WT"] = 2 # remote work filter
+            if location.get("hybrid"):
+                parameters["f_WT"] = 3 # hybrid work filter
             url = f"{API_URL}?{urlencode(parameters)}"
 
             print(f"Linkedin: '{word}' - {job_type}")
@@ -48,13 +52,27 @@ def scrape_linkedin(keywords, locations):
                 if not (title_tag and link_tag):
                     continue
 
+                title = title_tag.get_text(strip=True)
+                offer_url = link_tag.get("href", "").split("?")[0]
+
+                if offer_url in seen or offer_url in found_urls:
+                    continue
+                if is_excluded(title, excluded):
+                    continue
+
+                description = fetch_description(offer_url)
+                if not description:
+                    print(f"No description for '{title}' - will retry next run")
+                    continue
+
+                found_urls.add(offer_url)
                 found.append({
-                    "title": title_tag.get_text(strip=True),
-                    "url": link_tag.get("href", "").split("?")[0],
+                    "title": title,
+                    "url": offer_url,
                     "keyword": word,
                     "type": job_type,
                     "source": "Linkedin",
-                    "description": fetch_description(link_tag.get("href", "").split("?")[0])
+                    "description": description,
                 })
 
     return found

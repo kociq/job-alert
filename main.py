@@ -8,12 +8,14 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from check_relevance import check_relevance
+from scrapers.filters import is_excluded, load_excluded
 from notifier import send_to_discord
 from scrapers.linkedin import scrape_linkedin
 from scrapers.pracuj import scrape_pracuj
 
 BASE_DIR = Path(__file__).parent
 PROFILES_DIR = BASE_DIR / "profiles"
+MAX_LLM_FAILURES_IN_ROW = 5
 
 def load_keywords(path):
     """Load keywords from keywords.txt file"""
@@ -41,7 +43,11 @@ def load_locations(path):
         if "pracuj" in location: # skip pracuj.pl if it's not included in location
             pracuj_filters.append({"type": location["name"], "link ending": location["pracuj"]})
         if "linkedin" in location: # skip linkedin if it's not included in location
-            linkedin_filters.append({"type": location["name"], "location": location["linkedin"], "remote": location.get("remote", False),})
+            linkedin_filters.append({"type": location["name"], 
+            "location": location["linkedin"], 
+            "remote": location.get("remote", False),
+            "hybrid": location.get("hybrid", False),
+            })
 
     return pracuj_filters, linkedin_filters
 
@@ -77,8 +83,10 @@ def main():
     keywords_file = profile_dir / "keywords.txt"
     config_file = profile_dir / "config.json"
     seen_file = profile_dir / "seen_offers.json"
+    exclude_file = profile_dir / "exclude.txt"
+    guidelines_file = profile_dir/ "guidelines.txt"
 
-    for required in (keywords_file, config_file):
+    for required in (keywords_file, config_file, guidelines_file):
         if not required.exists():
             sys.exit(f"Missing {required}")
 
@@ -87,22 +95,44 @@ def main():
     if not webhook_url:
         sys.exit(f"Missing {env_name} in .env")
 
+    if not os.getenv("AI_MODEL_URL"):
+        sys.exit("missing AI_MODEL_URL in .env")
+
     keywords = load_keywords(keywords_file)
+    excluded = load_excluded(exclude_file)
     pracuj_filters, linkedin_filters = load_locations(config_file)
     seen = load_seen(seen_file)
     
-    all_offers = scrape_pracuj(keywords, pracuj_filters)
-    all_offers += scrape_linkedin(keywords, linkedin_filters)
+    all_offers = scrape_pracuj(keywords, pracuj_filters, seen, excluded)
+    all_offers += scrape_linkedin(keywords, linkedin_filters, seen, excluded)
     print(f"\nFound {len(all_offers)} offers")
 
     sent = 0
+    llm_failures_in_row = 0
     try:
         for offer in all_offers:
             if offer["url"] in seen:
                 continue
 
-            if not check_relevance(offer["title"] + " " + offer["url"] + " " + offer["description"], args.profile):
-                print(f"Offer '{offer["title"]}' is not relevant to the profile '{args.profile}")
+            seen.add(offer["url"]) #add every seen url to seen
+
+            if is_excluded(offer["title"], excluded):
+                continue
+
+            relevant = check_relevance(offer["title"] + "\n\n" + offer["description"], args.profile)
+
+            if relevant is None:
+                # LLM error
+                seen.discard(url)
+                llm_failures_in_row += 1
+                if llm_failures_in_row >= MAX_LLM_FAILURES_IN_ROW:
+                    print("LLM keeps failing - stopping")
+                    break
+                continue
+            llm_failures_in_row = 0
+
+            if not relevant:
+                print(f"Offer '{offer["title"]}' is not relevant to the profile '{args.profile}'")
                 continue
 
             ok = send_to_discord(
@@ -113,10 +143,11 @@ def main():
                 job_type=offer["type"],
                 source=offer["source"],
             )
-            if ok: #job offer goes to the seen offers list only if it was sent successfully
-                seen.add(offer["url"])
+            if ok:
                 sent += 1
                 time.sleep(1)
+            else:
+                seen.discard(offer["url"]) #try this offer again next time if sending failes
     finally:
         save_seen(seen_file, seen) #save even if errors occur
 

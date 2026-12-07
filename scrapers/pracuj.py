@@ -2,12 +2,14 @@ from urllib.parse import quote
 
 from bs4 import BeautifulSoup
 
+from scrapers.filters import is_excluded
 from scrapers.fetch import fetch
 from scrapers.fetch_description_pracuj import fetch_description
 
-def scrape_pracuj(keywords, filters):
+def scrape_pracuj(keywords, filters, seen, excluded):
     """Search pracuj.pl and return a dictionary list"""
     found = []
+    found_urls = set() 
 
     for word in keywords:
         for job_filter in filters:
@@ -28,13 +30,26 @@ def scrape_pracuj(keywords, filters):
                 if not offer_url:
                     continue
 
+                title = link.get("title") or link.get_text(strip=True)
+
+                if offer_url in seen or offer_url in found_urls:
+                    continue
+                if is_excluded(title, excluded):
+                    continue
+
+                description = fetch_description(offer_url)
+                if not description:
+                    printf(f"No description for '{title}' - will retry next run")
+                    continue
+
+                found_urls.add(offer_url)
                 found.append({
-                    "title": link.get("title") or link.get_text(strip=True),
+                    "title": title,
                     "url": offer_url,
                     "keyword": word,
                     "type": job_type,
                     "source": "Pracuj.pl",
-                    "description": fetch_description(offer_url)
+                    "description": description,
                 })
 
     return found
